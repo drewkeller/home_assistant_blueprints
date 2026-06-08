@@ -54,15 +54,19 @@ blueprint:
         entity:
           filter:
             domain: tts
-mode: single
+mode: queued
+max: 10
 
 variables:
-  persons: !input persons
-  arriving_media: !input arriving_media
-  leaving_media: !input leaving_media
+  persons_in: !input persons
+  arriving_media_in: !input arriving_media
+  leaving_media_in: !input leaving_media
   media_players: !input media_players
   tts_engine_in: !input tts_engine
-  tts_engine: '{{ tts_engine_in if tts_engine_in != "" else None }}'
+  persons: "{{ persons | default(None) }}"
+  arriving_media: '{{ arriving_media_in | default("") }}'
+  leaving_media: '{{ leaving_media_in | default("") }}'
+  tts_engine: "{{ tts_engine_in | default(None) }}"
 
 triggers:
   - trigger: state
@@ -80,65 +84,66 @@ conditions: []
 
 actions:
   - variables:
-      person: "{{ trigger.entity_id }}"
-      person_name: '{{ state_attr(trigger.entity_id, "friendly_name") if trigger.entity_id is defined else "person" }}'
-  - choose:
-      - conditions:
+      has_trigger: "{{ trigger is defined and trigger.id is defined }}"
+      trigger_id: "{{ trigger.id if trigger is defined else 'Arriving' }}"
+      person: '{{ trigger.entity_id if trigger is defined else "person" }}'
+      to_state_raw: '{{ trigger.to_state.state if (trigger is defined and trigger.to_state is not none) else "" }}'
+      from_state_raw: '{{ trigger.from_state.state if (trigger is defined and trigger.from_state is not none) else "" }}'
+  - variables:
+      person_name: '{{ state_attr(person, "friendly_name") if has_trigger else "Test Person" }}'
+      is_arriving: '{{ trigger_id == "Arriving" }}'
+      is_leaving: '{{ trigger_id == "Leaving" }}'
+      # Don't speak the location if the state is 'not_home'
+      to_zone: '{{ to_state_raw if to_state_raw != "not_home" else "" }}'
+      from_zone: '{{ from_state_raw if from_state_raw != "not_home" else "" }}'
+  - variables:
+      media: "{{ arriving_media if is_arriving else leaving_media }}"
+      zone: '{{ to_zone if is_arriving else from_zone if is_leaving else "somewhere" }}'
+      media_players_list: >-
+        {% set ns = namespace(entities=[]) %}
+        {% if media_players.entity_id is defined %}
+          {% set ents = media_players.entity_id if media_players.entity_id is iterable and media_players.entity_id is not string else [media_players.entity_id] %}
+          {% set ns.entities = ns.entities + ents %}
+        {% endif %}
+        {{ ns.entities | unique | list }}
+  - if:
+      - condition: template
+        value_template: '{{ states(person) != "unavailable" }}'
+    then:
+      - alias: Play audio file
+        if:
           - condition: template
-            value_template: '{{ states(trigger.entity_id) == "unavailable" }}'
-        sequence: []
-    default:
-      - sequence:
-          - variables:
-              # Don't speak the location if the state is 'not_home'
-              is_arriving: '{{ trigger.id == "Arriving" }}'
-              is_leaving: '{{ trigger.id == "Leaving" }}'
-              to_zone1: "{{ trigger.to_state.state   if trigger.to_state != None }}"
-              from_zone1: "{{ trigger.from_state.state if trigger.from_state != None }}"
-              to_zone: '{{ to_zone1 if to_zone1 != "not_home" else "" }}'
-              from_zone: '{{ from_zone1 if from_zone1 != "not_home" else "" }}'
-              media: "{{ arriving_media if is_arriving else leaving_media }}"
-              zone: '{{ to_zone if is_arriving else from_zone if is_leaving else "somewhere" }}'
-              media_players_list: >-
-                {% set ns = namespace(entities=[]) %}
-                {% if media_players.entity_id is defined %}
-                  {% set ents = media_players.entity_id if media_players.entity_id is iterable and media_players.entity_id is not string else [media_players.entity_id] %}
-                  {% set ns.entities = ns.entities + ents %}
-                {% endif %}
-                {{ ns.entities | unique | list }}
-          - alias: Play audio file
-            if:
-              - condition: template
-                value_template: '{{ media != "" }}'
-            then:
-              - action: media_player.play_media
-                target: !input media_players
-                data:
-                  media_content_id: "{{ media }}"
-                  media_content_type: "music"
-              - alias: Wait for the first media player to finish playing the file
-                wait_for_trigger:
-                  - platform: template
-                    value_template: "{{ not is_state(media_players_list[0], 'playing') }}"
-                # safety timeout
-                timeout: "00:00:10"
-                continue_on_timeout: true
-          - alias: Play text-to-speech
-            if:
-              - condition: template
-                value_template: '{{ tts_engine != None }}'
-            then:
-              - action: tts.speak
-                metadata: {}
-                target:
-                  entity_id: "{{ tts_engine }}"
-                data:
-                  cache: true
-                  media_player_entity_id: "{{ media_players_list }}"
-                  # Typical wording is different for different locations.
-                  # For instance:
-                  #  * Weird: Joe is arriving at the home   OK   : Joe is arriving at the library
-                  #  * OK   : Joe is arriving home          Weird: Joe is arriving library
-                  # Instead, this works more globally:
-                  #  * Joe is arriving: <name of place>
-                  message: "{{ person_name }} is {{ trigger.id }}: {{ zone }}"
+            value_template: '{{ media != "" }}'
+        then:
+          - action: media_player.play_media
+            target: !input media_players
+            data:
+              media_content_id: "{{ media }}"
+              media_content_type: "music"
+          - alias: Wait for the first media player to finish playing the file
+            wait_for_trigger:
+              - platform: template
+                value_template: "{{ not is_state(media_players_list[0], 'playing') }}"
+            # safety timeout
+            timeout: "00:00:10"
+            continue_on_timeout: true
+      - alias: Play text-to-speech
+        if:
+          - condition: template
+            value_template: "{{ tts_engine != None }}"
+        then:
+          - action: tts.speak
+            metadata: {}
+            target:
+              entity_id: "{{ tts_engine }}"
+            data:
+              cache: true
+              media_player_entity_id: "{{ media_players_list }}"
+              # Typical wording is different for different locations.
+              # For instance:
+              #  * Weird: Joe is arriving at the home   OK   : Joe is arriving at the library
+              #  * OK   : Joe is arriving home          Weird: Joe is arriving library
+              # Instead, this works more globally:
+              #  * Joe is arriving: <name of place>
+              #message: "{{ person_name }} is {{ trigger.id }}: {{ zone }}"
+              message: "{{ zone }}"
