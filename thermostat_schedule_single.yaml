@@ -1,0 +1,190 @@
+blueprint:
+  name: Thermostat Schedule (Single Mode)
+  description: Schedule temperatures for a device throughout the day for one mode (heating or cooling)
+  domain: automation
+  input:
+    devices_section:
+      name: "Devices/Conditions"
+      icon: mdi:cog
+      collapsed: true
+      input:
+        hvac_mode_entity:
+          name: "HVAC mode entity"
+          selector:
+            entity:
+              filter:
+                domain: input_select
+        hvac_mode:
+          name: "HVAC mode"
+          description: "The mode for this schedule (e.g. heat or cool) as determined by a 'season control' entity"
+        climate_device_target:
+          name: Climate device
+          selector:
+            target:
+        climate_device_mode:
+          name: "The mode of the climate device to set (e.g. heat or cool)"
+        abort_condition:
+          name: "A condition that blocks execution, such as the device is off"
+          selector:
+            condition:
+    section1:
+      name: "Slot 1"
+      icon: mdi:clock
+      input:
+        time1:
+          name: "Time 1"
+          description: "From midnight to this time. All times must be in order."
+          default: "0:00:00"
+          selector:
+            time:
+        temperature1:
+          name: "Temperature 1"
+          default: 72
+          selector:
+            number:
+              min: 65
+              max: 85
+              unit_of_measurement: "F"
+    section2:
+      name: "Slot 2"
+      icon: mdi:clock
+      collapsed: false
+      input:
+        time2:
+          name: "Time 2"
+          default: "0:00:00"
+          selector:
+            time:
+        temperature2:
+          name: "Temperature 2"
+          default: 72
+          selector:
+            number:
+              min: 65
+              max: 85
+              unit_of_measurement: "F"
+    section3:
+      name: "Slot 3"
+      icon: mdi:clock
+      collapsed: false
+      input:
+        time3:
+          name: "Time 3"
+          default: "0:00:00"
+          selector:
+            time:
+        temperature3:
+          name: "Temperature 3"
+          default: 72
+          selector:
+            number:
+              min: 65
+              max: 85
+              unit_of_measurement: "F"
+    section4:
+      name: "Slot 4"
+      icon: mdi:clock
+      collapsed: false
+      input:
+        time4:
+          name: "Time 4"
+          description: "From this time to midnight"
+          default: "0:00:00"
+          selector:
+            time:
+        temperature4:
+          name: "Temperature 4"
+          default: 72
+          selector:
+            number:
+              min: 65
+              max: 85
+              unit_of_measurement: "F"
+
+alias: "Schedule Heat: Main Bedroom"
+description: ""
+triggers:
+  - at: !input time1
+    trigger: time
+  - at: !input time2
+    trigger: time
+  - at: !input time3
+    trigger: time
+  - at: !input time4
+    trigger: time
+  - trigger: state
+    entity_id:
+      - !input hvac_mode_entity
+    to: !input hvac_mode
+    enabled: false
+conditions:
+  - condition: state
+    entity_id: !input hvac_mode_entity
+    state: !input hvac_mode
+actions:
+  - alias: (Service) If not OFF, then set mode to HEAT and fan to AUTO
+    if:
+      - condition: not
+        conditions: !input "abort_condition"
+    then:
+      - metadata: {}
+        data:
+          fan_mode: auto
+        target: !input climate_device_target
+        action: climate.set_fan_mode
+      - alias: Set mode to HEAT
+        metadata: {}
+        data:
+          hvac_mode: !input climate_device_mode
+        target: !input climate_device_target
+        action: climate.set_hvac_mode
+  - delay:
+      hours: 0
+      minutes: 0
+      seconds: 10
+  - alias: "Set temperature: 6AM=72, 9PM=72"
+    choose:
+      - conditions:
+          - condition: time
+            after: !input time1
+        sequence:
+          - metadata: {}
+            target: !input climate_device_target
+            data:
+              temperature: !input temperature1
+            action: climate.set_temperature
+      - conditions:
+          - condition: time
+            after: !input time2
+        sequence:
+          - metadata: {}
+            data:
+              temperature: !input temperature2
+            target: !input climate_device_target
+            action: climate.set_temperature
+      - conditions:
+          - condition: time
+            after: !input time3
+        sequence:
+          - metadata: {}
+            data:
+              temperature: !input temperature3
+            target: !input climate_device_target
+            action: climate.set_temperature
+      - conditions:
+          - condition: time
+            after: !input time4
+        sequence:
+          - metadata: {}
+            data:
+              temperature: !input temperature4
+            target: !input climate_device_target
+            action: climate.set_temperature
+      - conditions: []
+        sequence:
+          - metadata: {}
+            target: !input climate_device_target
+            data:
+              temperature: !input temperature1
+            action: climate.set_temperature
+mode: single

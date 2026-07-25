@@ -1,0 +1,363 @@
+blueprint:
+  name: Thermostat Schedule (Dual Mode)
+  description: Schedule temperature settings for a climate device throughout the day for two modes (heating and cooling)
+  domain: automation
+  input:
+    section0:
+      name: "HVAC Mode"
+      icon: mdi:cog
+      collapsed: true
+      input:
+        hvac_mode_entity:
+          name: "HVAC mode entity"
+          description:
+            "An entity, such as an input select helper, which determines
+            what HVAC mode should be used. For example, heating in the winter or cooling
+            in the summer."
+          selector:
+            entity: {}
+        hvac_mode_cool_state:
+          name: "HVAC mode: cooling state"
+          description: "The state of the HVAC mode entity when cooling is active"
+        hvac_mode_heat_state:
+          name: "HVAC mode: heating state"
+          description: "The state of the HVAC mode entity when heating is active"
+    section_climate_device:
+      name: "Climate Device"
+      icon: mdi:thermostat
+      collapsed: true
+      input:
+        climate_device_target:
+          name: Climate device
+          selector:
+            target:
+              entity:
+                domain: climate
+        climate_device_cool_mode:
+          name: "Climate device: cooling state"
+          description: "The state of the climate device which activates its cooling mode"
+        climate_device_heat_mode:
+          name: "Climate device: heating state"
+          description: "The state of the climate device which activates its heating mode"
+          selector:
+            text:
+        abort_condition:
+          name: "Climate device: off condition"
+          description: "The 'off' state of the climate device or other condition
+            intended to bypass setting the HVAC mode. When the device is off,
+            the temperature will still be set according to the schedule, but the
+            device will remain off."
+          selector:
+            condition:
+    section1:
+      name: "Slot 1"
+      icon: mdi:clock
+      description: "
+        **All times must be in order.**
+        The first one is the one closest to, but after, midnight.
+
+        If you use less than 4 timeslots, unused ones should be set to
+        11:59 (and sorted to the bottom). Between 11:59 PM and midnight,
+        all time-triggered actions are bypassed)."
+      input:
+        time1:
+          name: "Time 1"
+          default: "06:00"
+          selector:
+            time:
+        temperature1_cool:
+          name: "Temperature 1 (Cooling)"
+          default: 72
+          selector:
+            number:
+              min: 60
+              max: 85
+              unit_of_measurement: "F"
+        temperature1_heat:
+          name: "Temperature 1 (Heating)"
+          default: 68
+          selector:
+            number:
+              min: 60
+              max: 85
+              unit_of_measurement: "F"
+    section2:
+      name: "Slot 2"
+      icon: mdi:clock
+      collapsed: false
+      input:
+        time2:
+          name: "Time 2"
+          default: "18:00:00"
+          selector:
+            time:
+        temperature2_cool:
+          name: "Temperature 2 (Cooling)"
+          default: 72
+          selector:
+            number:
+              min: 60
+              max: 85
+              unit_of_measurement: "F"
+        temperature2_heat:
+          name: "Temperature 2 (Heating)"
+          default: 68
+          selector:
+            number:
+              min: 60
+              max: 85
+              unit_of_measurement: "F"
+    section3:
+      name: "Slot 3"
+      icon: mdi:clock
+      collapsed: false
+      input:
+        time3:
+          name: "Time 3"
+          default: "23:59:00"
+          selector:
+            time:
+        temperature3_cool:
+          name: "Temperature 3 (Cooling)"
+          default: 72
+          selector:
+            number:
+              min: 60
+              max: 85
+              unit_of_measurement: "F"
+        temperature3_heat:
+          name: "Temperature 3 (Heating)"
+          default: 68
+          selector:
+            number:
+              min: 60
+              max: 85
+              unit_of_measurement: "F"
+    section4:
+      name: "Slot 4"
+      icon: mdi:clock
+      collapsed: false
+      input:
+        time4:
+          name: "Time 4"
+          default: "23:59:00"
+          selector:
+            time:
+        temperature4_cool:
+          name: "Temperature 4 (Cooling)"
+          default: 72
+          selector:
+            number:
+              min: 60
+              max: 85
+              unit_of_measurement: "F"
+        temperature4_heat:
+          name: "Temperature 4 (Heating)"
+          default: 68
+          selector:
+            number:
+              min: 60
+              max: 85
+              unit_of_measurement: "F"
+
+triggers:
+  - at: !input time1
+    trigger: time
+    id: time1
+  - at: !input time2
+    trigger: time
+    id: time2
+  - at: !input time3
+    trigger: time
+    id: time3
+  - at: !input time4
+    trigger: time
+    id: time4
+  - trigger: state
+    entity_id: !input hvac_mode_entity
+    to: !input hvac_mode_heat_state
+  - trigger: state
+    entity_id: !input hvac_mode_entity
+    to: !input hvac_mode_cool_state
+
+conditions:
+  - condition: or
+    conditions:
+      - condition: time
+        before: "23:59:00"
+        alias: "11:59:00 PM is a special time. It allows a way to ignore unused timeslots"
+      - condition: not
+        conditions:
+          - condition: trigger
+            id:
+              - time1
+              - time2
+              - time3
+              - time4
+
+variables:
+  climate_device_target: !input climate_device_target
+
+actions:
+  - variables:
+      debug: "{{ climate_device_target.entity_id }}"
+      as_list: "{{ climate_device_target.entity_id | list }}"
+      climate_entities: >-
+        {{ device_entities(climate_device_target.device_id) | select('match', '^climate\\.') | list }}
+  - alias: (Service) If not OFF, then set to HEAT/COOL and fan to AUTO
+    if:
+      - condition: not
+        conditions: !input abort_condition
+    then:
+      - repeat:
+          for_each: "{{ climate_entities }}"
+          sequence:
+            - variables:
+                climate_device: "{{ repeat.item }}"
+                supported_fan_modes: '{{ state_attr(climate_device, "fan_modes") }}'
+                supports_fan_modes: '{{ supported_fan_modes != None }}'
+            - if:
+                - "{{ supports_fan_modes }}"
+              then:
+                - metadata: {}
+                  data:
+                    fan_mode: auto
+                  target:
+                    entity_id: "{{ climate_device }}"
+                  action: climate.set_fan_mode
+
+      - choose:
+          - conditions:
+              - condition: state
+                entity_id: !input hvac_mode_entity
+                state: !input hvac_mode_heat_state
+            sequence:
+              - alias: Set mode to HEAT
+                metadata: {}
+                data:
+                  hvac_mode: !input climate_device_heat_mode
+                target: !input climate_device_target
+                action: climate.set_hvac_mode
+          - conditions:
+              - condition: state
+                entity_id: !input hvac_mode_entity
+                state: !input hvac_mode_cool_state
+            sequence:
+              - alias: Set mode to COOL
+                metadata: {}
+                data:
+                  hvac_mode: !input climate_device_cool_mode
+                target: !input climate_device_target
+                action: climate.set_hvac_mode
+
+  - delay:
+      hours: 0
+      minutes: 0
+      seconds: 10
+      milliseconds: 0
+
+  - alias: "Set temperatures according to schedule"
+    choose:
+      - alias: "Set temperature per heating schedule"
+        conditions:
+          - condition: state
+            entity_id: !input hvac_mode_entity
+            state: !input hvac_mode_heat_state
+        sequence:
+          - alias: "Times in order, starting with the one closest to after midnight"
+            choose:
+              - conditions:
+                  - condition: time
+                    after: !input time4
+                sequence:
+                  - metadata: {}
+                    target: !input climate_device_target
+                    data:
+                      temperature: !input temperature4_heat
+                    action: climate.set_temperature
+              - conditions:
+                  - condition: time
+                    after: !input time3
+                sequence:
+                  - metadata: {}
+                    data:
+                      temperature: !input temperature3_heat
+                    target: !input climate_device_target
+                    action: climate.set_temperature
+              - conditions:
+                  - condition: time
+                    after: !input time2
+                sequence:
+                  - metadata: {}
+                    data:
+                      temperature: !input temperature2_heat
+                    target: !input climate_device_target
+                    action: climate.set_temperature
+              - conditions:
+                  - condition: time
+                    after: !input time1
+                sequence:
+                  - metadata: {}
+                    data:
+                      temperature: !input temperature1_heat
+                    target: !input climate_device_target
+                    action: climate.set_temperature
+              - conditions: []
+                sequence:
+                  - metadata: {}
+                    target: !input climate_device_target
+                    data:
+                      temperature: !input temperature1_heat
+                    action: climate.set_temperature
+      - alias: "Set temperature per cooling schedule"
+        conditions:
+          - condition: state
+            entity_id: !input hvac_mode_entity
+            state: !input hvac_mode_cool_state
+        sequence:
+          - alias: "Times are checked in reverse order, starting with the one closest to, but BEFORE, midnight"
+            choose:
+              - conditions:
+                  - condition: time
+                    after: !input time4
+                sequence:
+                  - metadata: {}
+                    target: !input climate_device_target
+                    data:
+                      temperature: !input temperature4_cool
+                    action: climate.set_temperature
+              - conditions:
+                  - condition: time
+                    after: !input time3
+                sequence:
+                  - metadata: {}
+                    data:
+                      temperature: !input temperature3_cool
+                    target: !input climate_device_target
+                    action: climate.set_temperature
+              - conditions:
+                  - condition: time
+                    after: !input time2
+                sequence:
+                  - metadata: {}
+                    data:
+                      temperature: !input temperature2_cool
+                    target: !input climate_device_target
+                    action: climate.set_temperature
+              - conditions:
+                  - condition: time
+                    after: !input time1
+                sequence:
+                  - metadata: {}
+                    data:
+                      temperature: !input temperature1_cool
+                    target: !input climate_device_target
+                    action: climate.set_temperature
+              - conditions: []
+                sequence:
+                  - metadata: {}
+                    target: !input climate_device_target
+                    data:
+                      temperature: !input temperature1_cool
+                    action: climate.set_temperature
+mode: single
