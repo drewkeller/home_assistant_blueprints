@@ -156,7 +156,7 @@ actions:
         then:
           - action: timer.start
             target:
-              entity_id: '{{ snooze_timer }}'
+              entity_id: "{{ snooze_timer }}"
             data:
               duration: "00:00:30"
       # --- Branch 2: Play media file and text to speech
@@ -171,9 +171,9 @@ actions:
                 {{ ns.entities | unique | list }}
               media_players_string: '{{ media_players_list | join(",") }}'
               trigger_entity_name: >-
-                {{ (trigger.to_state or trigger.from_state).attributes.friendly_name if (trigger.to_state or trigger.from_state) is defined else "unknown source" }}
+                {{ entity_name(trigger.entity_id) if (trigger.to_state or trigger.from_state) is defined else "detected" }}
               trigger_device_name: >-
-                {{ device_attr(trigger.entity_id, "name") if trigger.entity_id is defined else "camera" }}
+                {{ device_name(trigger.entity_id) if trigger.entity_id is defined else "camera" }}
           - alias: Play audio file
             action: media_player.play_media
             target: !input audio_alert_targets
@@ -187,7 +187,7 @@ actions:
             # safety timeout
             timeout: "00:00:10"
             continue_on_timeout: true
-          - alias: text-to-speech the name of camera and type of activation
+          - alias: text-to-speech the name of camera and type of activation, based on friendly name, which now consists of the area and entity.
             action: tts.speak
             metadata: {}
             target:
@@ -195,7 +195,7 @@ actions:
             data:
               cache: true
               media_player_entity_id: "{{ media_players_list }}"
-              message: "{{ trigger_device_name }} triggered by {{ trigger_entity_name }}"
+              message: "{{ trigger_entity_name }}, {{ trigger_device_name }}"
       # --- Branch 3: Show popup
       - sequence:
           - alias: Archive existing snapshots out of the 'latest' folder
