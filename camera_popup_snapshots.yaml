@@ -32,7 +32,8 @@ blueprint:
       ```
     </detail>
 
-  source_url: https://github.com/drewkeller/home_assistant_blueprints/blob/main/camera_popup_snapshots.yaml
+  source_url: https://raw.githubusercontent.com/drewkeller/home_assistant_blueprints/refs/heads/main/camera_popup_snapshots.yaml
+
   domain: automation
 
   input:
