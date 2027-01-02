@@ -1,8 +1,8 @@
 blueprint:
   name: "Zone: Play arriving/leaving media"
   description: |-
-    When a person enters or leaves a zone, play a ringtone and send text-to-speech to media players:
-    "<name> is <arriving/leaving>: <zone>"
+    When a person enters or leaves a zone, play a ringtone and send text-to-speech to media players,
+    naming the zone.
 
   source_url: https://raw.githubusercontent.com/drewkeller/home_assistant_blueprints/refs/heads/main/zone_change_media_actions.yaml
   domain: automation
@@ -54,6 +54,12 @@ blueprint:
         entity:
           filter:
             domain: tts
+    tts_cache:
+      name: Cache TTS
+      description: Whether the phrase is cached
+      default: true
+      selector:
+        boolean: {}
 mode: queued
 max: 10
 
@@ -63,10 +69,12 @@ variables:
   leaving_media_in: !input leaving_media
   media_players: !input media_players
   tts_engine_in: !input tts_engine
+  tts_cache_in: !input tts_cache
   persons: "{{ persons | default(None) }}"
   arriving_media: '{{ arriving_media_in | default("") }}'
   leaving_media: '{{ leaving_media_in | default("") }}'
   tts_engine: "{{ tts_engine_in | default(None) }}"
+  tts_cache: "{{ tts_cache_in | default(true) }}"
 
 triggers:
   - trigger: state
@@ -137,7 +145,7 @@ actions:
             target:
               entity_id: "{{ tts_engine }}"
             data:
-              cache: true
+              cache: "{{ tts_cache }}"
               media_player_entity_id: "{{ media_players_list }}"
               # Typical wording is different for different locations.
               # For instance:
